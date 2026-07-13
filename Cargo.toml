@@ -2,6 +2,13 @@
 name = "nmwrap"
 version = "0.1.0"
 edition = "2024"
+authors = ["Pakelzz wpachmad@gmail.com"]
+description = "An interactive terminal user interface (TUI) written in Rust and Ratatui for scanning and managing Wi-Fi connections using nmcli"
+repository = "https://github.com/Pakelzz/nmwrap"
+license = "MIT"
+readme = "README.md"
+keywords = ["tui", "wifi", "ratatui", "network", "nmcli"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 ratatui = "0.30.0"
