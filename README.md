@@ -23,7 +23,7 @@ Before installing and running this application, ensure your Linux system has the
 1. Clone this repository to your local machine:
   ```bash
   git clone git@github.com:Pakelzz/nmwrap.git
-  cd [your-project-name]
+  cd nmwrap
   ```
 
 2. Build application in release mode:
@@ -33,7 +33,7 @@ cargo build --release
 
 3. Move the compiled binary to your local path (Optional, to run it from anywhere):
 ```bash
-sudo cp target/release/[your-project-name] /usr/local/bin/
+sudo cp target/release/nmwrap /usr/local/bin/
 ```
 
 ## 💻 Usage
@@ -43,3 +43,7 @@ If you installed the binary globally, simply run the following command in your t
 nmwrap
 ```
 (Alternatively, run cargo run if you are still in the development environment).
+
+## 📄 License
+
+This project is licensed under the MIT License. See the LICENSE file for details.
