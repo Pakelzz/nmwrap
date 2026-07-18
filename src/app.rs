@@ -218,7 +218,7 @@ impl App {
                 {
                     return ListItem::new(format!("{wifi} - Connected"))
                         .style(Color::Rgb(200, 158, 20));
-                } else if self.security[index].is_empty() {
+                } else if self.security.get(index).map_or(false, |sec| sec.is_empty()) {
                     return ListItem::new(format!("{wifi} - Open")).style(Color::Rgb(100, 158, 20));
                 }
                 ListItem::new(wifi.clone())
