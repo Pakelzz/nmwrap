@@ -1,6 +1,6 @@
 [package]
 name = "nmwrap"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 authors = ["Pakelzz wpachmad@gmail.com"]
 description = "An interactive terminal user interface (TUI) written in Rust and Ratatui for scanning and managing Wi-Fi connections using nmcli"
