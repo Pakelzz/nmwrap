@@ -26,7 +26,6 @@ pub fn read_wifi_list_cache() -> Vec<String> {
     result
 }
 
-#[allow(unused)]
 pub fn add_wifi_list_cache(wifi: &str) -> io::Result<()> {
     if let Some(mut home) = std::env::home_dir() {
         home.push(".cache/nmwrap");
@@ -51,7 +50,6 @@ pub fn add_wifi_list_cache(wifi: &str) -> io::Result<()> {
     Ok(())
 }
 
-#[allow(unused)]
 pub fn delete_wifi_list_cache(wifi: &str) -> io::Result<()> {
     if let Some(mut home) = std::env::home_dir() {
         home.push(".cache/nmwrap");

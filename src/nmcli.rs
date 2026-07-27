@@ -25,6 +25,10 @@ impl Wifi {
     }
 }
 
+pub fn is_isntalled() -> bool {
+    which::which("nmcli").is_ok()
+}
+
 pub fn get_wifi_list() -> Option<Wifi> {
     let output = Command::new("nmcli")
         .args(["-t", "-f", "active,ssid,security", "dev", "wifi"])
@@ -128,9 +132,43 @@ pub fn disconnect(wifi: &str) -> Result<(), String> {
     }
 }
 
+pub fn wifi_status() -> Result<String, String> {
+    let output = Command::new("nmcli")
+        .args(["r", "wifi"])
+        .output()
+        .map_err(|err| err.to_string())?;
+
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(stderr.trim().to_string())
+    }
+}
+
+pub fn toogle_wifi(status: &str) -> Result<(), String> {
+    let state;
+    if status == "enabled" {
+        state = "off".to_string()
+    } else {
+        state = "on".to_string()
+    }
+    let output = Command::new("nmcli")
+        .args(["r", "wifi", state.as_str()])
+        .output()
+        .map_err(|err| err.to_string())?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(stderr.trim().to_string());
+    }
+
+    Ok(())
+}
+
 #[test]
-fn test_new_get_wifi_list() {
-    let test = get_wifi_list().unwrap();
-    let lawak = test.get_security();
-    println!("{:?}", lawak);
+fn test_wifi_status() {
+    let wifi_list = get_wifi_list().unwrap();
+    println!("{:?}", wifi_list.get_list());
+    println!("{:?}", wifi_list.get_security());
 }

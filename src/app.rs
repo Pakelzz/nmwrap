@@ -1,8 +1,11 @@
 use std::{io, time::Duration};
 
 use ratatui::{
-    crossterm::event::{self, Event, KeyCode},
-    layout::{Constraint, HorizontalAlignment, Layout, Rect},
+    crossterm::{
+        event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
+        terminal,
+    },
+    layout::{Constraint, Layout, Rect},
     prelude::*,
     widgets::*,
 };
@@ -11,7 +14,8 @@ use tokio::sync::mpsc;
 
 use crate::{
     cache::{add_wifi_list_cache, delete_wifi_list_cache, read_wifi_list_cache},
-    nmcli::{connect, connection_free, connection_up, disconnect, get_wifi_list},
+    nmcli::{self, connect, connection_free, connection_up, disconnect, get_wifi_list},
+    utils::generate_z_art,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,10 +27,10 @@ enum AppMode {
     ToDisconnect,
     Disconnect,
     FailToDisconnect,
+    WifiEnabled,
+    WifiDisabled,
 }
 
-// Harus menambah Message WifiFailedToUp
-// kemudian menghapus wifi yang ada di wifi_connected
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
@@ -36,7 +40,10 @@ pub enum Message {
     WifiConnectedFailed(String),
     WifiFailed(String),
     WifiListUpdated(Vec<String>),
+    WifiSecurityUpdated(Vec<String>),
     WifiDisconnectFail(String),
+    ToogleWifi(String),
+    Error(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +56,7 @@ pub enum AppStatus {
 pub struct App {
     status: AppStatus,
     mode: AppMode,
+    is_enabled: bool,
 
     state: ListState,
     tab: usize,
@@ -87,6 +95,7 @@ impl App {
         Self {
             status: AppStatus::Running,
             mode: AppMode::Menu,
+            is_enabled: true,
 
             state,
             tab: 0,
@@ -111,27 +120,42 @@ impl App {
         self.used_wifi = Some(used_wifi)
     }
 
+    pub fn set_is_enabled(&mut self, is_enable: bool) {
+        self.is_enabled = is_enable;
+    }
+
     pub async fn run(&mut self) -> io::Result<()> {
         let tx = self.tx.clone();
+        let tx_security_update = self.tx.clone();
         let tx_update = tx.clone();
         let tx_thick = tx.clone();
 
         tokio::spawn(async move {
             let mut previous = Vec::new();
+            let mut previous_security = Vec::new();
 
             loop {
-                let current = get_wifi_list().unwrap().get_list().to_vec();
+                // Save to unwrap if nmcli installed
+                let wifi = get_wifi_list().unwrap();
+                let current = &wifi.get_list().to_vec();
+                let current_security = &wifi.get_security().to_vec();
 
-                if current != previous {
+                if current != &previous && current_security != &previous_security {
                     tx_update
                         .send(Message::WifiListUpdated(current.clone()))
                         .await
                         .unwrap();
 
-                    previous = current;
+                    tx_security_update
+                        .send(Message::WifiSecurityUpdated(current_security.clone()))
+                        .await
+                        .unwrap();
+
+                    previous = current.clone();
+                    previous_security = current_security.clone();
                 }
 
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         });
 
@@ -188,6 +212,8 @@ impl App {
             self.render_disconnect_wait(frame, area);
         } else if self.mode == AppMode::FailToDisconnect {
             self.render_fail_disconnect_popup(frame, area);
+        } else if self.mode == AppMode::WifiDisabled || self.mode == AppMode::WifiEnabled {
+            self.render_toggle_wifi(frame, area);
         }
     }
 
@@ -208,39 +234,127 @@ impl App {
     }
 
     fn render_wifi_list(&mut self, frame: &mut Frame, area: Rect) {
-        let items: Vec<ListItem> = self
-            .wifi
-            .iter()
-            .enumerate()
-            .map(|(index, wifi)| {
-                if let Some(used_wifi) = &self.used_wifi
-                    && wifi == used_wifi
-                {
-                    return ListItem::new(format!("{wifi} - Connected"))
-                        .style(Color::Rgb(200, 158, 20));
-                } else if self.security.get(index).map_or(false, |sec| sec.is_empty()) {
-                    return ListItem::new(format!("{wifi} - Open")).style(Color::Rgb(100, 158, 20));
-                }
-                ListItem::new(wifi.clone())
-            })
-            .collect();
+        let mut toogle = String::new();
+        if let Ok(status) = nmcli::wifi_status() {
+            if &status == "enabled" {
+                toogle = " Turn Off".to_string()
+            } else {
+                toogle = " Turn On".to_string()
+            }
+        }
 
-        let list = List::new(items)
-            .block(Block::bordered().title("Wifi"))
-            .highlight_style(Style::new().fg(Color::Rgb(12, 12, 12)).bg(Color::DarkGray))
-            .highlight_symbol(" ");
+        if self.is_enabled {
+            let items: Vec<ListItem> = self
+                .wifi
+                .iter()
+                .enumerate()
+                .map(|(index, wifi)| {
+                    if let Some(used_wifi) = &self.used_wifi
+                        && wifi == used_wifi
+                    {
+                        return ListItem::new(format!("{wifi} - Connected"))
+                            .style(Color::Rgb(200, 158, 20));
+                    } else if self.security.get(index).map_or(false, |sec| sec.is_empty()) {
+                        return ListItem::new(format!("{wifi} - Open"))
+                            .style(Color::Rgb(100, 158, 20));
+                    }
+                    ListItem::new(wifi.clone())
+                })
+                .collect();
 
-        frame.render_stateful_widget(list, area, &mut self.state);
+            let list = List::new(items)
+                .block(
+                    Block::bordered()
+                        .title(Line::from(" Wifi ").centered())
+                        .title_bottom(
+                            Line::from(vec![
+                                Span::from(" Close "),
+                                Span::styled(" <Q / Esc> ", Style::new().cyan()),
+                            ])
+                            .centered(),
+                        )
+                        .title_bottom(
+                            Line::from(vec![
+                                Span::from(toogle),
+                                Span::styled(" <Ctrl C> ", Style::new().cyan()),
+                            ])
+                            .centered(),
+                        ),
+                )
+                .highlight_style(Style::new().fg(Color::Rgb(12, 12, 12)).bg(Color::DarkGray))
+                .highlight_symbol(" ");
+
+            frame.render_stateful_widget(list, area, &mut self.state);
+        } else {
+            if let Ok((_columns, _row)) = terminal::size() {
+                let [top, bottom] =
+                    Layout::vertical(vec![Constraint::Min(0), Constraint::Length(3)]).areas(area);
+
+                let top_padding = if _row <= 17 { 0 } else { 2 };
+
+                let z_letter =
+                    generate_z_art((self.connect_frame % (_columns / 20 * 2 + 1)) as usize);
+                let content = Text::from(z_letter);
+                let paragraph = Paragraph::new(content).block(Block::new().padding(Padding {
+                    left: 5,
+                    right: 5,
+                    top: top_padding,
+                    bottom: 0,
+                }));
+
+                let bottom_content_toogle = Line::from(vec![
+                    Span::from(format!("To{} WIFI press ", toogle)),
+                    Span::from("<CTRL-C>".cyan()),
+                ])
+                .centered();
+
+                let bottom_content_quit =
+                    Line::from(vec![Span::from("Quit "), Span::from("<Q or Esc>".cyan())])
+                        .centered();
+
+                let bottom_paragraph =
+                    Paragraph::new(vec![bottom_content_toogle, bottom_content_quit]);
+
+                frame.render_widget(paragraph, top);
+                frame.render_widget(bottom_paragraph, bottom);
+            }
+        }
+    }
+
+    fn render_toggle_wifi(&self, frame: &mut Frame, area: Rect) {
+        frame.render_widget(Clear, area);
+
+        let popup = Rect {
+            x: (area.width.saturating_sub(50) / 2),
+            y: (area.height.saturating_sub(3) / 2),
+            width: 50,
+            height: 3,
+        };
+
+        let message = if self.is_enabled {
+            "Turn Off Wifi"
+        } else {
+            "Turn On Wifi"
+        };
+
+        let content = Line::from(vec![
+            Span::from(message),
+            Span::from(".".repeat((self.connect_frame % 5) as usize)),
+        ]);
+
+        let paragraph = Paragraph::new(content.centered()).block(Block::bordered());
+
+        frame.render_widget(paragraph, popup);
     }
 
     fn render_password_popup(&self, frame: &mut Frame, area: Rect) {
         frame.render_widget(Clear, area);
 
         let popup = Rect {
-            x: (area.width.saturating_sub(50)) / 2,
-            y: (area.height.saturating_sub(3)) / 2,
+            x: (area.width.saturating_sub(50) / 2),
+            y: (area.height.saturating_sub(5) / 2),
             width: 50,
-            height: 3,
+            height: 5,
         };
 
         let masked_password = "*".repeat(self.password.chars().count());
@@ -249,16 +363,26 @@ impl App {
 
         let content = Line::from(vec![Span::raw("Password: "), Span::raw(masked_password)]);
 
-        let paragraph = Paragraph::new(content).centered().block(
-            Block::bordered()
-                .title(format!(" {wifi_name} "))
-                .title_alignment(HorizontalAlignment::Center),
-        );
+        let paragraph = Paragraph::new(vec!["".into(), content, "".into()])
+            .centered()
+            .block(
+                Block::bordered()
+                    .title_position(TitlePosition::Top)
+                    .title(Line::from(wifi_name).centered())
+                    .title_bottom(
+                        Line::from(vec![
+                            Span::from(" Close "),
+                            Span::styled(" <Esc> ", Style::new().cyan()),
+                        ])
+                        .centered(),
+                    ),
+            );
 
         frame.render_widget(paragraph, popup);
     }
 
     fn render_connect_popup(&self, frame: &mut Frame, area: Rect) {
+        frame.render_widget(Clear, area);
         let popup = Rect {
             x: (area.width.saturating_sub(50)) / 2,
             y: (area.height.saturating_sub(3)) / 2,
@@ -279,6 +403,7 @@ impl App {
     }
 
     fn render_disconnect_wait(&self, frame: &mut Frame, area: Rect) {
+        frame.render_widget(Clear, area);
         let popup = Rect {
             x: (area.width.saturating_sub(50)) / 2,
             y: (area.height.saturating_sub(3)) / 2,
@@ -351,6 +476,8 @@ impl App {
     }
 
     fn render_disconnect(&mut self, frame: &mut Frame, area: Rect) {
+        frame.render_widget(Clear, area);
+
         let popup = Rect {
             x: (area.width.saturating_sub(50)) / 2,
             y: (area.height.saturating_sub(3)) / 2,
@@ -362,8 +489,21 @@ impl App {
             .select(self.tab)
             .block(
                 Block::bordered()
-                    .title("Disconnect")
-                    .title_alignment(Alignment::Center)
+                    .title(Line::from(" Disconnect ").centered())
+                    .title_bottom(
+                        Line::from(vec![
+                            Span::from(" Close "),
+                            Span::styled(" <Q / Esc> ", Style::new().cyan()),
+                        ])
+                        .right_aligned(),
+                    )
+                    .title_bottom(
+                        Line::from(vec![
+                            Span::from(" Switch "),
+                            Span::styled(" <Tab> ", Style::new().cyan()),
+                        ])
+                        .left_aligned(),
+                    )
                     .padding(Padding {
                         left: 15,
                         right: 15,
@@ -387,7 +527,7 @@ impl App {
         {
             match self.mode {
                 AppMode::Menu => {
-                    self.handle_menu_key(key.code);
+                    self.handle_menu_key(key);
                 }
                 AppMode::Password => {
                     self.handle_password_key(key.code);
@@ -402,6 +542,7 @@ impl App {
                     self.handle_fail_disconnect_key(key.code);
                 }
                 AppMode::Disconnect => {}
+                _ => {}
             }
         }
 
@@ -432,21 +573,21 @@ impl App {
         }
     }
 
-    fn handle_menu_key(&mut self, key: KeyCode) {
-        match key {
-            KeyCode::Esc | KeyCode::Char('q') => {
+    fn handle_menu_key(&mut self, key: KeyEvent) {
+        match (key.code, key.modifiers) {
+            (KeyCode::Char('q'), _) | (KeyCode::Esc, _) => {
                 self.status = AppStatus::Exit;
             }
 
-            KeyCode::Up => {
+            (KeyCode::Up, _) => {
                 self.select_previous();
             }
 
-            KeyCode::Down => {
+            (KeyCode::Down, _) => {
                 self.select_next();
             }
 
-            KeyCode::Enter => {
+            (KeyCode::Enter, _) => {
                 if self.is_free() {
                     self.enter();
                     self.connect_free();
@@ -455,6 +596,10 @@ impl App {
                 } else {
                     self.mode = AppMode::ToDisconnect;
                 }
+            }
+
+            (KeyCode::Char('c'), KeyModifiers::CONTROL) => {
+                self.toogle_wifi_on_off();
             }
 
             _ => {}
@@ -526,7 +671,7 @@ impl App {
     }
 
     fn is_connected(&mut self) -> bool {
-        let Some(_) = self.state.selected() else {
+        let Some(index) = self.state.selected() else {
             return false;
         };
 
@@ -534,19 +679,32 @@ impl App {
             return false;
         }
 
-        self.wifi
-            .get(self.state.selected().unwrap())
-            .cloned()
-            .unwrap()
-            == self.used_wifi.clone().unwrap()
+        if let Some(used) = self.wifi.get(index)
+            && let Some(used_wifi) = &self.used_wifi
+        {
+            return used_wifi == used;
+        }
+
+        return false;
     }
 
+    // In Progress
     fn is_free(&mut self) -> bool {
-        let Some(_) = self.state.selected() else {
+        let Some(index) = self.state.selected() else {
             return false;
         };
 
-        self.security[self.state.selected().unwrap()].is_empty()
+        if let Some(used_wifi) = &self.used_wifi {
+            if &self.wifi[index] == used_wifi {
+                return false;
+            }
+        }
+
+        if index > self.security.len() {
+            return false;
+        } else {
+            return self.security[index].is_empty();
+        }
     }
 
     fn connect_free(&mut self) {
@@ -628,6 +786,34 @@ impl App {
         }
     }
 
+    fn toogle_wifi_on_off(&mut self) {
+        let tx = self.tx.clone();
+        let wifi_status = nmcli::wifi_status();
+        match wifi_status.clone() {
+            Ok(e) => {
+                if &e == "enabled" {
+                    self.mode = AppMode::WifiDisabled
+                } else {
+                    self.mode = AppMode::WifiEnabled
+                }
+            }
+            Err(err) => {
+                self.status = AppStatus::Exit;
+                eprintln!("{err}");
+            }
+        }
+
+        tokio::spawn(async move {
+            match wifi_status {
+                Ok(e) => match nmcli::toogle_wifi(&e) {
+                    Ok(_) => tx.send(Message::ToogleWifi(e)).await.unwrap(),
+                    Err(err) => tx.send(Message::Error(err)).await.unwrap(),
+                },
+                Err(err) => tx.send(Message::Error(err)).await.unwrap(),
+            }
+        });
+    }
+
     fn wait_disconnect(&mut self) {
         let selected = self.state.selected().unwrap();
         self.selected_wifi = Some(self.wifi[selected].clone());
@@ -658,6 +844,9 @@ impl App {
                     self.state.select_first();
                 }
             }
+            Message::WifiSecurityUpdated(list_security) => {
+                self.security = list_security;
+            }
             Message::Thick => {
                 self.connect_frame = self.connect_frame.wrapping_add(1);
             }
@@ -681,6 +870,16 @@ impl App {
                 self.wifi_connected.push(wifi);
                 self.mode = AppMode::Menu;
             }
+            Message::ToogleWifi(e) => {
+                if &e == "enabled" {
+                    self.is_enabled = false;
+                } else {
+                    self.is_enabled = true;
+                }
+
+                self.mode = AppMode::Menu
+            }
+            Message::Error(_e) => {}
         }
     }
 }
