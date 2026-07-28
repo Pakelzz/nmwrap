@@ -22,20 +22,29 @@ Before installing and running this application, ensure your Linux system has the
 
 ## 🚀 Installation
 
-1. Clone this repository to your local machine:
+### 🔧 Manual Build
+
+- Clone this repository to your local machine:
   ```bash
   git clone git@github.com:Pakelzz/nmwrap.git
   cd nmwrap
   ```
 
-2. Build application in release mode:
+- Build application in release mode:
 ```bash
 cargo build --release
 ```
 
-3. Move the compiled binary to your local path (Optional, to run it from anywhere):
+- Move the compiled binary to your local path (Optional, to run it from anywhere):
 ```bash
 sudo cp target/release/nmwrap /usr/local/bin/
+```
+
+### 📦 Cargo
+
+- Use cargo install
+```bash
+cargo install nmwrap
 ```
 
 ## 💻 Usage
