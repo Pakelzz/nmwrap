@@ -21,6 +21,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 enum AppMode {
     Menu,
+    Idle,
     Connect,
     FailToConnect,
     Password,
@@ -214,6 +215,8 @@ impl App {
             self.render_fail_disconnect_popup(frame, area);
         } else if self.mode == AppMode::WifiDisabled || self.mode == AppMode::WifiEnabled {
             self.render_toggle_wifi(frame, area);
+        } else if self.mode == AppMode::Idle {
+            self.render_idle(frame, area);
         }
     }
 
@@ -521,6 +524,26 @@ impl App {
         frame.render_widget(&tabs, popup);
     }
 
+    fn render_idle(&mut self, frame: &mut Frame, area: Rect) {
+        frame.render_widget(Clear, area);
+
+        let [_, area, _] = Layout::vertical([
+            Constraint::Percentage(25),
+            Constraint::Percentage(50),
+            Constraint::Percentage(25),
+        ])
+        .areas(area);
+
+        let message = Line::from(vec![
+            Span::from("Your terminal is to small"),
+            Span::from("Minimal size: 61 x 15"),
+        ])
+        .centered();
+        let paragraph = Paragraph::new(message).block(Block::bordered());
+
+        frame.render_widget(paragraph, area);
+    }
+
     fn handle_events(&mut self) -> io::Result<()> {
         if event::poll(Duration::from_millis(50))?
             && let Event::Key(key) = event::read()?
@@ -541,12 +564,22 @@ impl App {
                 AppMode::FailToDisconnect => {
                     self.handle_fail_disconnect_key(key.code);
                 }
+                AppMode::Idle => self.handle_idle_key(key.code),
                 AppMode::Disconnect => {}
                 _ => {}
             }
         }
 
         Ok(())
+    }
+
+    fn handle_idle_key(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.status = AppStatus::Exit;
+            }
+            _ => {}
+        }
     }
 
     fn handle_fail_disconnect_key(&mut self, key: KeyCode) {

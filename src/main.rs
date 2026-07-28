@@ -1,4 +1,3 @@
-use ratatui::crossterm::terminal;
 use tokio::sync::mpsc;
 
 use crate::{app::App, nmcli::get_wifi_list};
@@ -14,19 +13,6 @@ async fn main() {
     if !nmcli::is_isntalled() {
         eprintln!("nmcli not found, make sure you have nmcli");
         std::process::exit(1);
-    }
-
-    match terminal::size() {
-        Ok((columns, rows)) => {
-            if columns < 61 || rows < 15 {
-                eprintln!("Terminal size to small");
-                std::process::exit(1);
-            }
-        }
-        Err(e) => {
-            eprintln!("{}", e);
-            std::process::exit(1);
-        }
     }
 
     if let Some(wifi) = get_wifi_list() {
