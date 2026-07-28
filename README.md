@@ -4,7 +4,7 @@ An interactive terminal user interface (TUI) written in **Rust** using [Ratatui]
 
 This application allows you to easily scan available Wi-Fi networks and connect to them directly from your terminal, eliminating the need to memorize long and complex `nmcli` commands.
 
-![Demo TUI](assets/nmwrap.gif)
+![Demo TUI](assets/nmwrap1.gif)
 
 ## ✨ Features
 
